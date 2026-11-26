@@ -3,6 +3,20 @@
 Three channel types behind one function: the incident engine hands over a
 transition, and this module renders it and posts it. Credentials are decrypted
 here and nowhere else, and never appear in a log line or an error message.
+
+Who gets paged is a routing decision, and it is made once per incident:
+
+* a **down** alert goes to the on-call shifts whose window covers the
+  incident's start (shift boundaries belong to the incoming shift). When no
+  configured shift covers that moment the account's fallback channels are
+  used; an account with no shifts at all keeps the old behaviour — every
+  enabled channel. The channels the alert was actually delivered to are
+  recorded on the incident, and repeated failures never rewrite that set.
+* a **recovered** alert goes to exactly those recorded channels that are
+  still enabled — even if the rotation has since moved to another shift.
+
+Everywhere, ``enabled`` is the master switch: a disabled channel is never
+sent anything, fallback or not.
 """
 
 from __future__ import annotations
@@ -19,7 +33,7 @@ from app.core.config import settings
 from app.core.net import UnsafeTargetError, validate_target
 from app.core.security import decrypt_secret
 from app.db.base import utcnow
-from app.models import ChannelType, Incident, Monitor, NotificationChannel
+from app.models import ChannelType, Incident, Monitor, NotificationChannel, OnCallShift
 from app.services.http_client import get_client
 from app.services.incidents import format_duration
 
@@ -84,27 +98,65 @@ def build_alert(monitor: Monitor, incident: Incident, *, recovered: bool) -> Ale
     )
 
 
-async def dispatch(db: Session, user_id: int, alert: Alert) -> list[str]:
-    """Send the alert to every enabled channel. Returns human-readable results."""
-    channels = db.execute(
-        select(NotificationChannel).where(
-            NotificationChannel.user_id == user_id, NotificationChannel.enabled.is_(True)
-        )
-    ).scalars().all()
+async def dispatch(
+    db: Session, user_id: int, alert: Alert, *, incident: Incident | None = None
+) -> list[str]:
+    """Send the alert to the channels responsible for it. Returns human-readable results."""
+    channels = _route(db, user_id, alert, incident)
 
     results: list[str] = []
+    delivered: list[int] = []
     for channel in channels:
         ok, detail = await _send(channel, alert)
         channel.last_used_at = utcnow()
         if ok:
             channel.delivered_count += 1
             channel.last_error = None
+            delivered.append(channel.id)
         else:
             channel.failed_count += 1
             channel.last_error = detail[:255]
         results.append(f"{channel.name}: {detail}")
+    if alert.kind == "down" and incident is not None and incident.alert_channel_ids is None:
+        # The handover: recorded once, at open. Later failures of the same
+        # incident extend its timeline but never change who took it over.
+        incident.alert_channel_ids = delivered
     db.commit()
     return results
+
+
+def _route(
+    db: Session, user_id: int, alert: Alert, incident: Incident | None
+) -> list[NotificationChannel]:
+    """Pick the channels an alert goes to. ``enabled`` is always honoured."""
+    enabled = db.execute(
+        select(NotificationChannel).where(
+            NotificationChannel.user_id == user_id, NotificationChannel.enabled.is_(True)
+        )
+    ).scalars().all()
+
+    if incident is None:
+        return enabled
+
+    if alert.kind == "recovered":
+        if incident.alert_channel_ids is None:
+            # Opened before shift routing existed: the old broadcast rules.
+            return enabled
+        handed_over_to = set(incident.alert_channel_ids)
+        return [channel for channel in enabled if channel.id in handed_over_to]
+
+    shifts = db.execute(
+        select(OnCallShift).where(OnCallShift.user_id == user_id)
+    ).scalars().all()
+    if not shifts:
+        # No rotation configured: every enabled channel, as before.
+        return enabled
+
+    covering = [shift for shift in shifts if shift.covers(incident.started_at or utcnow())]
+    if covering:
+        on_duty = {channel.id for shift in covering for channel in shift.channels}
+        return [channel for channel in enabled if channel.id in on_duty]
+    return [channel for channel in enabled if channel.is_fallback]
 
 
 async def _send(channel: NotificationChannel, alert: Alert) -> tuple[bool, str]:

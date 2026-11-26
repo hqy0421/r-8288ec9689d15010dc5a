@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from datetime import time
 
 import httpx
 
@@ -22,7 +23,15 @@ from app.core.config import settings
 from app.core.security import encrypt_secret, hash_password, mask
 from app.db.base import utcnow
 from app.db.session import SessionLocal, init_db
-from app.models import ChannelType, Monitor, MonitorStatus, NotificationChannel, StatusPage, User
+from app.models import (
+    ChannelType,
+    Monitor,
+    MonitorStatus,
+    NotificationChannel,
+    OnCallShift,
+    StatusPage,
+    User,
+)
 from app.services import incidents as incident_engine
 from app.services.checker import CheckTarget, run_check
 from app.services.http_client import set_transport
@@ -104,16 +113,42 @@ async def seed(reset: bool) -> int:
         for monitor in created:
             db.refresh(monitor)
 
-        # A notification channel, so the alert UI has something to show. The
-        # credential is encrypted exactly as a real one would be.
-        webhook_url = "https://example.com/pulsewatch-demo-hook"
-        db.add(
-            NotificationChannel(
+        # Notification channels, so the alert UI has something to show. The
+        # credentials are encrypted exactly as real ones would be. Two shifts
+        # rotate the alerts between them; the ops webhook is the fallback for
+        # moments no shift covers.
+        def demo_channel(name: str, slug: str, *, fallback: bool = False) -> NotificationChannel:
+            webhook_url = f"https://example.com/pulsewatch-demo-{slug}"
+            return NotificationChannel(
                 user_id=user.id,
-                name="Ops webhook (demo)",
+                name=name,
                 type=ChannelType.WEBHOOK,
                 config={"url": {"__enc__": encrypt_secret(webhook_url), "hint": mask(webhook_url)}},
+                is_fallback=fallback,
             )
+
+        day_hook = demo_channel("Day shift webhook (demo)", "day-hook")
+        night_hook = demo_channel("Night shift webhook (demo)", "night-hook")
+        db.add_all([day_hook, night_hook, demo_channel("Ops webhook (demo)", "hook", fallback=True)])
+        db.add_all(
+            [
+                OnCallShift(
+                    user_id=user.id,
+                    name="Day shift",
+                    start_time=time(8, 0),
+                    end_time=time(20, 0),
+                    timezone="UTC",
+                    channels=[day_hook],
+                ),
+                OnCallShift(
+                    user_id=user.id,
+                    name="Night shift",
+                    start_time=time(20, 0),
+                    end_time=time(8, 0),
+                    timezone="UTC",
+                    channels=[night_hook],
+                ),
+            ]
         )
 
         db.add(

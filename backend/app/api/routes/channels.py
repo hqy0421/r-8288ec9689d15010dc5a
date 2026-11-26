@@ -97,6 +97,7 @@ def create_channel(
         type=payload.type,
         config=_prepare_config(payload.type, payload.config),
         enabled=payload.enabled,
+        is_fallback=payload.is_fallback,
     )
     db.add(channel)
     db.commit()

@@ -72,7 +72,8 @@ SSRF guard on a service whose whole job is making requests on someone else's beh
   resolved automatically on recovery with the downtime recorded and a timeline of what
   happened.
 - **Alerts** — Discord webhooks, Telegram bots and generic JSON webhooks, sent on down and on
-  recovery. Credentials are encrypted at rest and masked in the UI.
+  recovery. On-call shifts route each alert to the team on duty, with fallback channels for
+  the gaps. Credentials are encrypted at rest and masked in the UI.
 - **Uptime** — 24 h / 7 d / 30 d windows computed from stored checks, which say when the
   data does not cover the whole window.
 - **Status pages** — public, server-rendered, auto-refreshing, and deliberately free of URLs
@@ -202,6 +203,16 @@ Downtime:  3m 14s
 - **Telegram** — bot token + chat ID, sent through the Bot API.
 - **Webhook** — a JSON payload (`monitor.down` / `monitor.recovered`) POSTed to any public URL.
 
+**On-call shifts.** When shifts are configured, a down alert goes only to the shift whose
+window covers the incident's start. Windows are local wall-clock times in the shift's own
+timezone and half-open — the handover minute belongs to the incoming shift, and a window
+like 20:00–08:00 spans midnight. The channels that actually received the down alert are
+recorded on the incident: repeated failures never change that, and the recovery goes to
+exactly those still-enabled channels, even after the rotation has moved on. Moments no
+shift covers fall back to the account's fallback channels; an account with no shifts at
+all alerts every enabled channel, as before. A disabled channel is never paged, fallback
+or not.
+
 Each channel keeps delivered/failed counters and its last error, and has a **Test** button
 that sends a real alert. `NOTIFICATIONS_DRY_RUN=true` renders and records alerts without
 sending them — used by the test suite and handy for demos.
@@ -279,7 +290,7 @@ on their own. The public status page is at <http://localhost:3000/status/acme>.
 make test
 ```
 
-32 tests. Checks are routed into the app's own `/demo` endpoints through an ASGI transport,
+50 tests. Checks are routed into the app's own `/demo` endpoints through an ASGI transport,
 so the engine runs against real HTTP responses without touching the network.
 
 - **engine**: healthy, slow (degraded), wrong status, timeout, and a private target refused
@@ -291,6 +302,11 @@ so the engine runs against real HTTP responses without touching the network.
   dropping work
 - **API**: authentication, ownership (another account gets 404), private URLs and forbidden
   headers refused, "Run check now", uptime and partial windows, masked credentials
+- **shifts**: half-open windows with the boundary on the incoming shift, overnight and
+  whole-day windows, per-shift timezones, CRUD and ownership, down alerts routed to the
+  shift on duty, stable handover across repeated failures, recovery delivered to the
+  recorded recipients, fallback channels for coverage gaps, the old broadcast when no
+  shifts exist
 - **status pages**: public with no session, no URLs leaked, unpublished pages hidden
 
 ---
@@ -341,21 +357,21 @@ This is a portfolio-scale system, and it is honest about where that shows:
 ```
 backend/
   app/
-    api/routes/   auth · monitors · incidents · channels · status_pages · demo · system
+    api/routes/   auth · monitors · incidents · channels · shifts · status_pages · demo · system
     core/         config · security · errors · net (SSRF guard) · rate_limit
     db/           engine (WAL for SQLite), session, base
-    models/       User · Monitor · MonitorCheck · Incident · NotificationChannel · StatusPage
+    models/       User · Monitor · MonitorCheck · Incident · NotificationChannel · OnCallShift · StatusPage
     schemas/      Pydantic models, including the public status page shape
     services/
       scheduler.py      claim · bounded workers · jitter · lifecycle
       checker.py        one request, classified; never raises
       incidents.py      the state machine
-      notifications.py  Discord · Telegram · webhook, dry-run mode
+      notifications.py  Discord · Telegram · webhook, shift routing, dry-run mode
       uptime.py         windows, series, sparklines, dashboard figures
       http_client.py    the shared AsyncClient
     seed.py       demo account with real history
     cli.py        init-db · prune-checks
-  tests/          32 tests
+  tests/          50 tests
 frontend/
   src/
     app/(app)/    overview · monitors/[id] · incidents · channels · status-pages

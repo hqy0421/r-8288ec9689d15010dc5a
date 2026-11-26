@@ -17,6 +17,7 @@ import type {
   Monitor,
   MonitorDetail,
   PublicStatusPage,
+  Shift,
   StatusPage,
   User,
 } from "./types";
@@ -112,12 +113,19 @@ export const api = {
     ),
   createChannel: (body: unknown) =>
     request<Channel>("/api/channels", { method: "POST", body: JSON.stringify(body) }),
+  updateChannel: (id: number, body: unknown) =>
+    request<Channel>(`/api/channels/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteChannel: (id: number) => request<void>(`/api/channels/${id}`, { method: "DELETE" }),
   testChannel: (id: number) =>
     request<{ delivered: boolean; detail: string; channel: string }>(
       `/api/channels/${id}/test`,
       { method: "POST" },
     ),
+
+  shifts: () => request<Shift[]>("/api/shifts"),
+  createShift: (body: unknown) =>
+    request<Shift>("/api/shifts", { method: "POST", body: JSON.stringify(body) }),
+  deleteShift: (id: number) => request<void>(`/api/shifts/${id}`, { method: "DELETE" }),
 
   statusPages: () => request<StatusPage[]>("/api/status-pages"),
   createStatusPage: (body: unknown) =>

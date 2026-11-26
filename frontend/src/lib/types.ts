@@ -108,11 +108,22 @@ export interface Channel {
   name: string;
   type: "discord" | "telegram" | "webhook";
   enabled: boolean;
+  is_fallback: boolean;
   config: Record<string, string>;
   last_used_at: string | null;
   last_error: string | null;
   delivered_count: number;
   failed_count: number;
+  created_at: string;
+}
+
+export interface Shift {
+  id: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  timezone: string;
+  channel_ids: number[];
   created_at: string;
 }
 

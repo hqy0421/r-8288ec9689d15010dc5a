@@ -31,6 +31,9 @@ class NotificationChannel(Base, TimestampMixin):
     type: Mapped[str] = mapped_column(String(16))
     config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Account-level backup: paged only when no on-call shift covers the moment
+    # an incident opens. The enabled flag still applies.
+    is_fallback: Mapped[bool] = mapped_column(Boolean, default=False)
 
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     last_error: Mapped[str | None] = mapped_column(String(255), default=None)

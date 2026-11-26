@@ -12,6 +12,7 @@ from app.db.base import Base, TimestampMixin
 if TYPE_CHECKING:
     from app.models.monitor import Monitor
     from app.models.notification_channel import NotificationChannel
+    from app.models.on_call_shift import OnCallShift
     from app.models.status_page import StatusPage
 
 
@@ -30,6 +31,9 @@ class User(Base, TimestampMixin):
         back_populates="user", cascade="all, delete-orphan"
     )
     channels: Mapped[list["NotificationChannel"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    shifts: Mapped[list["OnCallShift"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     status_pages: Mapped[list["StatusPage"]] = relationship(

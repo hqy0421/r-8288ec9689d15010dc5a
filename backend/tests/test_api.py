@@ -7,7 +7,10 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import DEMO_BASE, PASSWORD
 
-PROTECTED = ["/api/auth/me", "/api/monitors", "/api/incidents", "/api/dashboard", "/api/channels"]
+PROTECTED = [
+    "/api/auth/me", "/api/monitors", "/api/incidents", "/api/dashboard",
+    "/api/channels", "/api/shifts",
+]
 
 
 @pytest.mark.parametrize("path", PROTECTED)

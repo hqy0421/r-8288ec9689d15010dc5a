@@ -48,4 +48,10 @@ class Incident(Base):
     timeline: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     notes: Mapped[str | None] = mapped_column(Text, default=None)
 
+    # The channels the down alert was delivered to, recorded once when the
+    # incident opened — the handover target. Later failures never rewrite it,
+    # and the recovery goes to the ones still enabled. NULL means the incident
+    # predates shift routing; its recovery follows the old broadcast rules.
+    alert_channel_ids: Mapped[list[int] | None] = mapped_column(JSON, default=None)
+
     monitor: Mapped["Monitor"] = relationship(back_populates="incidents")

@@ -204,7 +204,7 @@ class MonitorScheduler:
             if fresh is None or monitor is None:
                 return
             alert = notifications.build_alert(monitor, fresh, recovered=recovered)
-            results = await notifications.dispatch(db, monitor.user_id, alert)
+            results = await notifications.dispatch(db, monitor.user_id, alert, incident=fresh)
             if results:
                 incident_engine.note(
                     fresh, "notified", f"Alert sent — {'; '.join(results)[:200]}"
@@ -238,7 +238,7 @@ async def run_manual_check(db: Session, monitor: Monitor):
         alert = notifications.build_alert(
             monitor, incident, recovered=transition.incident_resolved is not None
         )
-        await notifications.dispatch(db, monitor.user_id, alert)
+        await notifications.dispatch(db, monitor.user_id, alert, incident=incident)
 
     return check, transition
 
